@@ -94,11 +94,15 @@
   .src{font-size:11px;padding:1px 7px;border-radius:999px;background:var(--acc2);color:var(--acc)}
   .acts{display:flex;gap:18px;align-items:center;margin-left:auto}
   .ok{padding:7px 14px;border-radius:8px;border:none;background:var(--acc);color:#fff;font-size:13px;white-space:nowrap}
-  .card.known .ok{background:var(--card);color:var(--ink);border:1px solid var(--line)}
-  .card.known .sent,.card.known .en,.card.known .ja{color:var(--known)}
+  .blk{transition:opacity .25s,transform .25s}
+  .blk.out{opacity:0;transform:translateX(40px)}
+  .blk+.blk{margin-top:10px}
+  .blk .foot{margin-top:6px}
+  .blk.known .ok{background:var(--card);color:var(--ink);border:1px solid var(--line)}
+  .blk.known .en,.blk.known .ja,.card.known .sent{color:var(--known)}
   .card.known .sent mark{background:transparent;color:var(--known)}
   .ok.alt{background:var(--card);color:var(--acc);border:1px solid var(--acc)}
-  .card.known .ok.alt{color:var(--ink);border-color:var(--line)}
+  .blk.known .ok.alt{color:var(--ink);border-color:var(--line)}
   details{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:10px}
   summary{cursor:pointer;font-weight:700;font-size:14px}
   details input,details textarea.in{margin-top:6px}
@@ -460,6 +464,21 @@ function hl(w){
   if(i<0) return esc(s);
   return esc(s.slice(0,i))+"<mark>"+esc(s.slice(i,i+key.length))+"</mark>"+esc(s.slice(i+key.length));
 }
+// 例文（[[ ]] 付き）から、強調部分の位置（プレーン文字列上）を取り出す
+function marks(use){
+  const r=[];let p=0;const re=/\[\[(.+?)\]\]/g;let m,last=0;
+  while((m=re.exec(use))){p+=m.index-last;r.push([p,p+m[1].length]);p+=m[1].length;last=m.index+m[0].length;}
+  return r;
+}
+// 同じ例文の語をまとめた時は、全員分の強調を1文に重ねて表示する
+function hlGroup(g){
+  const s=plain(g[0].use);let rs=[];
+  g.forEach(w=>{ if((w.use||"").includes("[["))rs=rs.concat(marks(w.use));
+    else{const h=hl(w),i=h.indexOf("<mark>");if(i>=0){const k=w.en.replace(/[（(].*?[)）]/g,"").replace(/~|＋.*$/g,"").split("/")[0].trim();const j=s.toLowerCase().indexOf(k.toLowerCase());if(j>=0)rs.push([j,j+k.length]);}}});
+  rs.sort((a,b)=>a[0]-b[0]);const mg=[];rs.forEach(r=>{const l=mg[mg.length-1];if(l&&r[0]<=l[1])l[1]=Math.max(l[1],r[1]);else mg.push(r.slice());});
+  let out="",i=0;mg.forEach(([a,b])=>{out+=esc(s.slice(i,a))+"<mark>"+esc(s.slice(a,b))+"</mark>";i=b;});
+  return out+esc(s.slice(i));
+}
 function renderVocab(){
   if(!cur||!cur.data)return;
   const q=$("#q").value.trim().toLowerCase(), ws=all();
@@ -469,17 +488,22 @@ function renderVocab(){
   const rows=ws.filter(w=>filter==="all"||statusOf(w.id)===filter)
     .filter(w=>!q||(w.en+w.ja+plain(w.use)).toLowerCase().includes(q));
   const empty={todo:"未習得の単語はなし 🎉",known:"「分かった」の単語はなし",knew:"「知ってる」の単語はなし",all:"該当なし"};
-  $("#list").innerHTML=rows.length?rows.map(w=>{
-    const st=statusOf(w.id),id=esc(w.id);
-    const btns=st==="todo"
-      ?`<button class="ok alt" data-id="${id}" data-act="knew">知ってる</button><button class="ok" data-id="${id}" data-act="known">分かった ✓</button>`
-      :`<button class="ok" data-id="${id}" data-act="todo">未習得に戻す</button>`;
-    return `<div class="card ${st!=="todo"?"known":""}" data-card="${id}">
-      ${w.use?`<p class="sent">${hl(w)}</p>`:""}
-      <div class="wrow"><div class="word"><span class="en">${esc(w.en)}</span><span class="ja">${esc(w.ja)}</span></div>
-        <button class="rev" data-rev="1" aria-label="和訳を表示／隠す">和訳</button></div>
-      <div class="foot">${w.src?`<span class="src">${esc(w.src)}</span>`:""}${st==="knew"?`<span class="src">知ってる</span>`:st==="known"&&filter==="all"?`<span class="src">分かった</span>`:""}
-        <div class="acts">${btns}</div></div></div>`;}).join("")
+  // 同じ例文の語は1枚のカードにまとめ、例文を1回だけ出して、その下に語と意味を続けて並べる
+  const groups=[],byS=new Map();
+  rows.forEach(w=>{const k=plain(w.use)||("#"+w.id);if(!byS.has(k)){byS.set(k,[]);groups.push(byS.get(k));}byS.get(k).push(w);});
+  $("#list").innerHTML=groups.length?groups.map(g=>{
+    const allDone=g.every(w=>statusOf(w.id)!=="todo");
+    const blks=g.map((w,i)=>{
+      const st=statusOf(w.id),id=esc(w.id);
+      const btns=st==="todo"
+        ?`<button class="ok alt" data-id="${id}" data-act="knew">知ってる</button><button class="ok" data-id="${id}" data-act="known">分かった ✓</button>`
+        :`<button class="ok" data-id="${id}" data-act="todo">未習得に戻す</button>`;
+      const tag=st==="knew"?`<span class="src">知ってる</span>`:st==="known"&&filter==="all"?`<span class="src">分かった</span>`:"";
+      return `<div class="blk ${st!=="todo"?"known":""}" data-card="${id}">
+        <div class="wrow"><div class="word"><span class="en">${esc(w.en)}</span><span class="ja">${esc(w.ja)}</span></div>
+          <button class="rev" data-rev="1" aria-label="和訳を表示／隠す">和訳</button></div>
+        <div class="foot">${i===0&&w.src?`<span class="src">${esc(w.src)}</span>`:""}${tag}<div class="acts">${btns}</div></div></div>`;}).join("");
+    return `<div class="card ${allDone?"known":""}">${g[0].use?`<p class="sent">${g.length>1?hlGroup(g):hl(g[0])}</p>`:""}${blks}</div>`;}).join("")
     :`<div class="msg">${empty[filter]||"該当なし"}</div>`;
 }
 let undoFn=null,toastT=null;
