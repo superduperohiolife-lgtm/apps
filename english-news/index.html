@@ -246,7 +246,10 @@ function show(view){
 }
 function showSetup(msg){ $("#gasUrl").value=GAS||""; $("#setupMsg").textContent=msg||""; show("vSetup"); }
 $("#saveGas").onclick=()=>{
-  const u=$("#gasUrl").value.trim();
+  let u=$("#gasUrl").value.replace(/\s+/g,"");
+  // 初回設定用リンク（…#gas=<エンコード済みURL>）を丸ごと貼った場合も受け付ける
+  const m=/[#&]gas=([^&]+)/.exec(u);
+  if(m){try{u=decodeURIComponent(m[1]);}catch(e){}}
   if(!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(u)){$("#setupMsg").textContent=" URLの形式が違う（…/exec で終わるもの）";return;}
   GAS=u;ls.set(GAS_KEY,u);loadTop(true);
 };
