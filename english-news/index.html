@@ -870,7 +870,9 @@ function renderWords(){
   $("#wlist").innerHTML=groups.length?groups.map(g=>{
     const w0=g[0],hlSet=new Set();g.forEach(w=>(w.hl||[]).forEach(i=>hlSet.add(i)));
     const ex=hlEx({ex:w0.ex,hl:[...hlSet]});
-    const blks=g.map(w=>{const k=esc(wordKey(w.h)),dn=w.st==="done";
+    // カード内の語は、例文に出てくる順に並べる
+    const pos=w=>Math.min(...(w.hl&&w.hl.length?w.hl:[1e9]));
+    const blks=[...g].sort((x,y)=>pos(x)-pos(y)).map(w=>{const k=esc(wordKey(w.h)),dn=w.st==="done";
       return `<div class="blk ${dn?"done":""}" data-k="${k}">
         <div class="wrow"><div class="word"><span class="en">${esc(w.h)}</span><span class="ja jp ${w.ja?"":"none"}">${esc(w.ja||"meaning pending")}</span></div>
           ${w.ja?`<button class="rev" data-rev="1">JP</button>`:""}</div>
