@@ -253,7 +253,7 @@
     <div id="newsMsg" class="msg"></div>
     <div id="script"></div>
     <div id="jscript" class="jp hidden"></div>
-    <div class="note">Tap: play from there · Long-press: select</div>
+    <div class="note">Tap: play from there · Long-press: select → JP / + Words</div>
   </section>
 
   <!-- Words -->
@@ -287,8 +287,7 @@
 <div id="subbar" class="hidden"><div id="subtxt"></div></div>
 <div id="selbar" class="hidden">
   <span class="info" id="selInfo"></span>
-  <button class="pbtn" id="selJp">JP</button>
-  <button class="pbtn main" id="selAdd">+ Words</button>
+  <button class="pbtn main" id="selJp">JP / + Words</button>
   <button class="pbtn" id="selX" aria-label="Cancel">✕</button>
 </div>
 <div id="toast"><span id="toastMsg"></span><button id="undo">Undo</button></div>
@@ -767,10 +766,8 @@ function popup(html,cls="pop jp"){
   // 長押しで開いた直後、指を離した時のクリックで閉じないようにする
   const t0=Date.now();s.onclick=()=>{if(Date.now()-t0>400)s.remove();};document.body.appendChild(s);return s;
 }
-$("#selJp").onclick=()=>{
-  const ls_=selLines();pickLines=ls_;
-  popup(ls_.map(i=>`<p>${esc(lines[i].ja)}</p>`).join(""));
-};
+// 英文を選ぶ → 和訳を見る → そのまま分からない語を選んで登録、の流れを1枚のシートで
+$("#selJp").onclick=()=>{pickLines=selLines();openPick();};
 $("#selX").onclick=()=>clearSel();
 
 /* ---------- 単語登録：範囲内から分からない語を選ぶ ---------- */
@@ -807,18 +804,20 @@ function planEntries(sel,merge){
   sel.forEach(i=>{if(used.has(i)){flush();return;}if(run.length&&i!==run[run.length-1]+1)flush();run.push(i);});flush();
   return out.filter(e=>clean(e.head)).sort((a,b)=>a.idx[0]-b.idx[0]);
 }
-$("#selAdd").onclick=()=>{
+function openPick(){
   const [a,b]=selRange();const chosen=new Set();let merge=false;
+  const jpHtml=pickLines.map(i=>`<p>${esc(lines[i].ja)}</p>`).join("");
   if(a===b)chosen.add(a);
   const s=popup("","");s.onclick=e=>{if(e.target===s)s.remove();};
   const box=s.querySelector(".sheet");
   const draw=()=>{
     const plan=planEntries(chosen,merge);
     let chips="";for(let i=a;i<=b;i++){const t=clean(words[i].txt);if(t)chips+=`<button class="chip ${chosen.has(i)?"on":""}" data-i="${i}">${esc(t)}</button>`;}
-    box.innerHTML=`<h3>Tap the words you don't know</h3><div class="chips">${chips}</div>
+    box.innerHTML=`<div class="pop jp">${jpHtml}</div>
+      <h3 style="margin-top:12px;border-top:1px solid var(--line);padding-top:12px">Tap the words you don't know</h3><div class="chips">${chips}</div>
       <div>${plan.length?plan.map(e=>`<div class="prev"><b>${esc(e.head)}</b><span class="jp ${e.ja?"":"muted"}">${esc(e.ja||"(meaning pending)")}</span>${wordKey(e.head)in items&&!items[wordKey(e.head)].v.del?`<span class="muted">· already added</span>`:""}</div>`).join(""):`<div class="hint">Nothing picked yet.</div>`}</div>
       <div class="row"><label class="toggle"><input type="checkbox" id="mg" ${merge?"checked":""}>One phrase</label><span class="sp"></span>
-        <button class="btn sub" id="cx">Cancel</button><button class="btn" id="ad" ${plan.length?"":"disabled"}>Add${plan.length>1?" "+plan.length:""}</button></div>`;
+        <button class="btn sub" id="cx">Close</button><button class="btn" id="ad" ${plan.length?"":"disabled"}>Add${plan.length>1?" "+plan.length:""}</button></div>`;
     box.querySelectorAll(".chip").forEach(c=>c.onclick=()=>{const i=+c.dataset.i;chosen.has(i)?chosen.delete(i):chosen.add(i);draw();});
     box.querySelector("#mg").onchange=e=>{merge=e.target.checked;draw();};
     box.querySelector("#cx").onclick=()=>s.remove();
@@ -829,7 +828,7 @@ $("#selAdd").onclick=()=>{
     };
   };
   draw();
-};
+}
 const wordKey=h=>"w:"+h.toLowerCase();
 function addWord(e){
   const k=wordKey(e.head);
