@@ -908,9 +908,17 @@ function surface(idxs){ // 選んだ語の表記（離れている所は … で
 // 語注が完全には一致しない時の意味の当て方
 // 1) 選んだ語をすべて含む最小の熟語の語注（同じ文の中）→ その熟語として登録
 // 2) それも無ければ、含まれる語それぞれの語注をつないで意味にする（どれも無ければ空欄）
+const ownGloss=i=>gl.find(x=>x.idx.length===1&&x.idx[0]===i);
+// 熟語の語注を使ってよいか：選んだ語のうち、自分の語注を持ち、かつ熟語の見出しに含まれない語があれば使わない
+// （例：ruffled some bipartisan feathers => ruffle feathers に bipartisan を飲み込ませない）
+function supOk(g,sel){
+  const hw=norm2(g.head).split(" ");
+  return sel.every(i=>{if(!ownGloss(i))return true;const t=norm2(words[i].txt);return hw.some(h=>h&&t&&(h.startsWith(t.slice(0,4))||t.startsWith(h.slice(0,4))));});
+}
+const norm2=t=>String(t).toLowerCase().replace(/[^a-z0-9 ]/g,"").trim();
 function fallbackEntry(r){
   const L=words[r[0]].l,ln=lines[L];
-  const sup=gl.filter(g=>r.every(i=>g.idx.includes(i))&&g.idx.every(i=>i>=ln.first&&i<=ln.last)).sort((a,b)=>a.idx.length-b.idx.length)[0];
+  const sup=gl.filter(g=>r.every(i=>g.idx.includes(i))&&g.idx.every(i=>i>=ln.first&&i<=ln.last)&&supOk(g,r)).sort((a,b)=>a.idx.length-b.idx.length)[0];
   if(sup&&sup.idx.length<=r.length+4)return {idx:sup.idx.slice(),head:sup.head,ja:sup.ja};
   const parts=[];r.forEach(i=>{const g=gl.find(x=>x.idx.length===1&&x.idx[0]===i);if(g&&!parts.includes(g.ja))parts.push(g.ja);});
   return {idx:r,head:surface(r),ja:parts.join("／")};
@@ -926,7 +934,7 @@ function planEntries(sel,merge){
   if(exact)return [{idx:sel,head:exact.head,ja:exact.ja}];
   // 選んだ語をすべて含む熟語の語注（範囲内）があれば、それを1項目にする
   if(sel.length>=2){
-    const sup=gl.filter(g=>sel.every(i=>g.idx.includes(i))&&g.idx.every(i=>i>=ra&&i<=rb)).sort((a,b)=>a.idx.length-b.idx.length)[0];
+    const sup=gl.filter(g=>sel.every(i=>g.idx.includes(i))&&g.idx.every(i=>i>=ra&&i<=rb)&&supOk(g,sel)).sort((a,b)=>a.idx.length-b.idx.length)[0];
     if(sup)return [{idx:sup.idx.slice(),head:sup.head,ja:sup.ja}];
   }
   // 続いている複数語を選んだ時は、ひとまとまりの表現として1項目にする
@@ -939,7 +947,9 @@ function planEntries(sel,merge){
   const flush=()=>{if(run.length){const r=run.slice();const g=gl.find(x=>x.idx.length===r.length&&x.idx.every((v,k)=>v===r[k]));
     out.push(g?{idx:r,head:g.head,ja:g.ja}:fallbackEntry(r));run=[];}};
   sel.forEach(i=>{if(used.has(i)){flush();return;}if(run.length&&i!==run[run.length-1]+1)flush();run.push(i);});flush();
-  return out.filter(e=>clean(e.head)).sort((a,b)=>a.idx[0]-b.idx[0]);
+  const uniq=[];out.filter(e=>clean(e.head)).forEach(e=>{const u=uniq.find(x=>x.head.toLowerCase()===e.head.toLowerCase());
+    if(u)u.idx=[...new Set([...u.idx,...e.idx])].sort((a,b)=>a-b);else uniq.push(e);});
+  return uniq.sort((a,b)=>a.idx[0]-b.idx[0]);
 }
 function openPick(){
   const [a,b]=selRange();const chosen=new Set();let merge=false;
