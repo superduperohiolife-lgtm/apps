@@ -401,7 +401,7 @@ function getV(k,d){const it=items[k];return it&&it.v!=null?it.v:d;}
 function putV(k,v,{quiet}={}){items[k]={k,u:Date.now(),v};meta.dirty[k]=1;saveItems();saveMeta();if(!quiet)syncSoon();}
 
 /* ---------- 設定 ---------- */
-const DEF={theme:"green",mode:"auto",rate:1,skip:5,fs:"M",hideJa:true,sub:true,text:true,follow:true,goal:15};
+const DEF={theme:"green",mode:"auto",rate:1,skip:5,fs:"M",hideJa:true,sub:true,text:true,follow:true,goal:15,awake:true};
 const THEMES={green:"#2f6f5e",teal:"#167a86",blue:"#2c5fa8",indigo:"#4b4ba8",purple:"#7a3fa0",red:"#b03a3a",orange:"#c0622a",gray:"#4b5563"};
 const FS={S:.88,M:1,L:1.14,XL:1.3};
 const RATES=[0.75,0.9,1,1.1,1.25];
@@ -489,7 +489,7 @@ function flushTime(){if(tickAcc){addTime(tickAcc);tickAcc=0;}}
 setInterval(()=>{if(Object.keys(meta.dirty).length)syncNow();},120000);
 document.addEventListener("visibilitychange",()=>{
   if(document.visibilityState==="hidden"){flushTime();savePos(true);syncNow();}
-  else{syncSoon(500);}
+  else{syncSoon(500);keepAwake();}   // 最前面に戻った時、再生中なら画面オンを再開
 });
 
 /* ---------- IndexedDB キャッシュ（音声・データ） ---------- */
@@ -755,9 +755,17 @@ function paintSub(){$$("#subtxt .w").forEach(el=>{const i=+el.dataset.i;el.class
 let raf=0;
 function loop(){paint();raf=audio.paused?0:requestAnimationFrame(loop);}
 const playLabel=t=>{$("#play").textContent=t;$("#miniPlay").textContent=t;};
-audio.addEventListener("play",()=>{playLabel("❚❚");if(!raf)loop();});
-audio.addEventListener("pause",()=>{playLabel("▶");savePos(true);});
-audio.addEventListener("ended",()=>{playLabel("▶");savePos(true);});
+audio.addEventListener("play",()=>{playLabel("❚❚");if(!raf)loop();keepAwake();});
+audio.addEventListener("pause",()=>{playLabel("▶");savePos(true);releaseAwake();});
+audio.addEventListener("ended",()=>{playLabel("▶");savePos(true);releaseAwake();});
+/* 再生中に画面が暗くならないようにする（Screen Wake Lock）。アプリが最前面の時だけ有効で、裏に回ると自動で解除される */
+let wakeLock=null;
+async function keepAwake(){
+  if(!cfg().awake||!("wakeLock" in navigator)||document.visibilityState!=="visible"||audio.paused)return;
+  if(wakeLock&&!wakeLock.released)return;
+  try{wakeLock=await navigator.wakeLock.request("screen");wakeLock.addEventListener("release",()=>{wakeLock=null;});}catch(e){wakeLock=null;}
+}
+function releaseAwake(){if(wakeLock){wakeLock.release().catch(()=>{});wakeLock=null;}}
 audio.addEventListener("seeked",()=>paint(true));
 audio.addEventListener("loadedmetadata",()=>paint(true));
 audio.addEventListener("timeupdate",()=>{if(!raf)paint();savePos(false);});
@@ -1081,13 +1089,14 @@ function renderSettings(){
     <div class="set"><span class="lab">Hide JP in Words<small>Default (blur meanings)</small></span>${sw("hideJa")}</div>
     <div class="set"><span class="lab">Subtitle bar</span>${sw("sub")}</div>
     <div class="set"><span class="lab">Show text</span>${sw("text")}</div>
-    <div class="set"><span class="lab">Auto-scroll</span>${sw("follow")}</div>`;
+    <div class="set"><span class="lab">Auto-scroll</span>${sw("follow")}</div>
+    <div class="set"><span class="lab">Keep screen on<small>While playing, app in front${"wakeLock" in navigator?"":" (not supported)"}</small></span>${sw("awake")}</div>`;
   renderSyncInfo();
 }
 $("#setBody").onclick=e=>{
   const t=e.target;
   if(t.dataset.theme){setCfg({theme:t.dataset.theme});renderSettings();return;}
-  if(t.dataset.sw){const k=t.dataset.sw;setCfg({[k]:!cfg()[k]});if(k==="hideJa")hideJa=cfg().hideJa;renderSettings();return;}
+  if(t.dataset.sw){const k=t.dataset.sw;setCfg({[k]:!cfg()[k]});if(k==="hideJa")hideJa=cfg().hideJa;if(k==="awake"){cfg().awake?keepAwake():releaseAwake();}renderSettings();return;}
   const sg=t.closest(".seg");
   if(sg&&t.dataset.v!=null){const k=sg.dataset.key;let v=t.dataset.v;if(["rate","skip","goal"].includes(k))v=+v;setCfg({[k]:v});
     if(k==="rate")setRate(v);renderSettings();}
