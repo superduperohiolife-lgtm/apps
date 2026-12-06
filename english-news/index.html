@@ -917,10 +917,12 @@ const ownGloss=i=>gl.find(x=>x.idx.length===1&&x.idx[0]===i);
 // 熟語の語注を使ってよいか：選んだ語のうち、自分の語注を持ち、かつ熟語の見出しに含まれない語があれば使わない
 // （例：ruffled some bipartisan feathers => ruffle feathers に bipartisan を飲み込ませない）
 function supOk(g,sel){
-  const hw=norm2(g.head).split(" ");
-  return sel.every(i=>{if(!ownGloss(i))return true;const t=norm2(words[i].txt);return hw.some(h=>h&&t&&(h.startsWith(t.slice(0,4))||t.startsWith(h.slice(0,4))));});
+  // 選んだ語がすべて熟語の見出しの語（語頭3文字で照合）である時だけ、その熟語の語注を使う
+  // （例：genre だけを選んだ時に genre- and decade-spanning => spanning の意味を当てない）
+  const hw=norm2(g.head).split(/[\s-]+/).filter(h=>h.length>=3);
+  return sel.every(i=>{const t=norm2(words[i].txt).replace(/\s+/g,"");return hw.some(h=>t.slice(0,3)===h.slice(0,3)||t.includes(h)||h.includes(t));});
 }
-const norm2=t=>String(t).toLowerCase().replace(/[^a-z0-9 ]/g,"").trim();
+const norm2=t=>String(t).toLowerCase().replace(/[^a-z0-9 \-]/g,"").trim();
 function fallbackEntry(r){
   const L=words[r[0]].l,ln=lines[L];
   const sup=gl.filter(g=>r.every(i=>g.idx.includes(i))&&g.idx.every(i=>i>=ln.first&&i<=ln.last)&&supOk(g,r)).sort((a,b)=>a.idx.length-b.idx.length)[0];
