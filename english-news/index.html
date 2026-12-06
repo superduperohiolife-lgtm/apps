@@ -543,7 +543,7 @@ function refreshView(){
 $("#back").onclick=()=>{if(history.state&&history.state.v&&history.length>1)history.back();else show("home");};
 $("#vHome").onclick=e=>{
   const pl=e.target.closest("[data-play]"),op=e.target.closest("[data-open]");
-  if(pl||op){const s=sessions.find(x=>x.id===(pl||op).dataset[pl?"play":"open"]);if(s)openSession(s,{play:!!pl});return;}
+  if(pl||op){const s=sessions.find(x=>x.id===(pl||op).dataset[pl?"play":"open"]);if(s)openSession(s,{play:!!pl,restart:!!(pl&&pl.dataset.restart)});return;}
   const b=e.target.closest("[data-go]");if(b){go(b.dataset.go);if(b.dataset.go==="list")loadList(false);}
 };
 $("#gear").onclick=()=>go("settings");
@@ -570,12 +570,16 @@ function streak(byDay){
 }
 const progressOf=s=>{const p=getV("p:"+s.id,null);return {p,pct:p&&s.duration?Math.min(100,Math.round(p.mx/s.duration*100)):0};};
 // 「続きから」に出す回：途中まで聞いた回（直近に聞いた順）→ なければ未聴の最新回 → 最新回
+// 「続きから」：最後に再生した回（再生位置の更新が一番新しい回）を出す
+// 途中なら Resume（前回位置から）、最後まで聞いていれば Play again（頭から）。まだ何も聞いていなければ最新回
 function heroSession(ss){
-  const mid=ss.map(s=>({s,...progressOf(s),u:(items["p:"+s.id]||{}).u||0})).filter(x=>x.p&&x.pct<90).sort((a,b)=>b.u-a.u)[0];
-  if(mid)return {s:mid.s,pct:mid.pct,mode:"resume"};
-  const fresh=ss.find(s=>!progressOf(s).p);
-  if(fresh)return {s:fresh,pct:0,mode:"new"};
-  return ss[0]?{s:ss[0],pct:progressOf(ss[0]).pct,mode:"again"}:null;
+  const last=ss.map(s=>({s,it:items["p:"+s.id]})).filter(x=>x.it&&x.it.v).sort((a,b)=>b.it.u-a.it.u)[0];
+  if(last){
+    const p=last.it.v,d=last.s.duration||p.d||0,pos=Math.min(p.pos||0,d);
+    const done=d&&pos>=d-10;
+    return {s:last.s,pct:done?100:(d?Math.round(pos/d*100):0),mode:done?"again":"resume"};
+  }
+  return ss[0]?{s:ss[0],pct:0,mode:"new"}:null;
 }
 function renderHome(){
   const now=new Date();
@@ -600,10 +604,11 @@ function renderHome(){
     return `<div class="d ${td?"td":""}"><i class="${v?"":"z"}" style="height:${Math.max(3,v/mx*100)}%"></i><span>${DOW[d.getDay()][0]}</span></div>`;}).join("");
   // 続きから
   const ss=sortedSessions(),h=heroSession(ss);
-  $("#hHero").innerHTML=h?`<div class="k">${{resume:"Continue listening",new:"New episode",again:"Listen again"}[h.mode]}</div>
-    <div class="t">${esc(dateLong(h.s.date))}</div><div class="m">${fmt(h.s.duration)}${h.pct?` · ${h.pct}% heard`:""}</div>
+  const hp=h&&getV("p:"+h.s.id,null);
+  $("#hHero").innerHTML=h?`<div class="k">${{resume:"Continue listening",new:"New episode",again:"Last played"}[h.mode]}</div>
+    <div class="t">${esc(dateLong(h.s.date))}</div><div class="m">${h.mode==="resume"?`${fmt(hp.pos)} / ${fmt(h.s.duration)}`:fmt(h.s.duration)}${h.mode==="again"?" · finished":""}</div>
     <div class="pb"><i style="width:${h.pct}%"></i></div>
-    <div class="acts"><button class="go" data-play="${esc(h.s.id)}">▶ ${h.mode==="resume"?"Resume":"Play"}</button><button class="alt" data-open="${esc(h.s.id)}">Read</button></div>`
+    <div class="acts"><button class="go" data-play="${esc(h.s.id)}" ${h.mode==="again"?'data-restart="1"':""}>▶ ${{resume:"Resume",new:"Play",again:"Play again"}[h.mode]}</button><button class="alt" data-open="${esc(h.s.id)}">Read</button></div>`
     :`<div class="k">News</div><div class="t">Loading…</div>`;
   // 最新3回
   $("#hNews").innerHTML=ss.slice(0,3).map(s=>{const {p,pct}=progressOf(s),x=parseD(s.date);
@@ -652,7 +657,7 @@ async function openSession(m,opt={}){
   }
   pendingLine=opt.line??-1;
   go("news",{force:true});
-  if(cur.data){if(pendingLine>=0)jumpLine(pendingLine);if(opt.play&&audio.src)audio.play().catch(()=>{});return;}
+  if(cur.data){if(pendingLine>=0)jumpLine(pendingLine);if(opt.restart&&audio.src)audio.currentTime=0;if(opt.play&&audio.src)audio.play().catch(()=>{});return;}
   const msg=$("#newsMsg");msg.classList.remove("hidden","err");msg.textContent="Loading script…";
   try{
     const ver=m.updated||0;
